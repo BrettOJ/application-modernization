@@ -1,0 +1,42 @@
+name: Validate modernization toolkit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    uses: ./.github/workflows/modernize.yml
+    with:
+      directory: examples/service
+      publish: false
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: Azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - name: Test assessment, manifest generation and promotion
+        run: node --test test/*.test.cjs
+      - name: Check the workflow syntax and shell scripts
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          # This actionlint release predates the two reusable job context fields.
+          "$(go env GOPATH)/bin/actionlint" -ignore 'property "workflow_(sha|repository)" is not defined' .github/workflows/*.yml
+          for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Render the chart, build the sample and probe it on loopback
+        run: bash scripts/smoke.sh

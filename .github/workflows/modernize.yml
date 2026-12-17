@@ -1,0 +1,197 @@
+name: Assess, package and propose a local release
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        type: string
+        default: '.'
+        description: Relative build context within the calling repository
+      publish:
+        type: boolean
+        default: false
+        description: Request a release from the protected default branch
+      artifact:
+        type: string
+        default: assessment
+        description: Unique short assessment artifact name for matrix builds
+
+permissions:
+  contents: read
+
+jobs:
+  assess:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      status: ${{ steps.inspect.outputs.status }}
+    steps:
+      - name: Check out the automation at the called workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check out the calling application
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: application
+          persist-credentials: false
+      - id: inspect
+        name: Analyze manifests and source without running application code
+        env:
+          SERVICE_DIR: ${{ inputs.directory }}
+        run: node platform/bin/modernize.cjs assess application "$SERVICE_DIR" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.artifact }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: Azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        if: steps.inspect.outputs.status != 'review-required'
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - name: Validate the preview
+        if: steps.inspect.outputs.status != 'review-required'
+        env:
+          CHART: ${{ steps.inspect.outputs.chart }}
+        run: bash platform/scripts/validate-chart.sh "out/preview/$CHART" out/overrides.json
+      - name: Reject a release request outside policy
+        if: >-
+          inputs.publish && (steps.inspect.outputs.status != 'ready' ||
+          (github.event_name != 'push' && github.event_name != 'workflow_dispatch') ||
+          github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        run: |
+          echo "Only a reviewed service on the default branch can publish." >&2
+          exit 1
+
+  package:
+    needs: assess
+    if: >-
+      inputs.publish && needs.assess.outputs.status == 'ready' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: modernization-publish
+    outputs:
+      image: ${{ steps.verify.outputs.image }}
+      plan: ${{ steps.prepare.outputs.plan }}
+    steps:
+      - name: Check out the automation at the called workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check out the calling application
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: application
+          persist-credentials: false
+      - id: prepare
+        name: Prepare a new build context or select the vendor digest
+        env:
+          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+          SERVICE_DIR: ${{ inputs.directory }}
+        run: node platform/bin/modernize.cjs prepare application "$SERVICE_DIR" out
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.73.0
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: steps.prepare.outputs.type != 'vendor-image' && contains(steps.prepare.outputs.platforms, 'arm64')
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: steps.prepare.outputs.type != 'vendor-image'
+      - name: Authenticate to Docker Hub
+        if: steps.prepare.outputs.type != 'vendor-image' || vars.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the commit-tagged image and attestations
+        id: build
+        if: steps.prepare.outputs.type != 'vendor-image'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ steps.prepare.outputs.context }}
+          platforms: ${{ steps.prepare.outputs.platforms }}
+          tags: ${{ steps.prepare.outputs.repository }}:sha-${{ github.sha }}
+          pull: true
+          push: true
+          provenance: mode=min
+          sbom: true
+      - id: verify
+        name: Check each published platform and gate deployment on the vulnerability scan
+        env:
+          IMAGE: ${{ steps.prepare.outputs.type == 'vendor-image' && steps.prepare.outputs.image || format('{0}@{1}', steps.prepare.outputs.repository, steps.build.outputs.digest) }}
+          PLATFORMS: ${{ steps.prepare.outputs.platforms }}
+        run: bash platform/scripts/verify-image.sh
+
+  gitops:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: modernization-gitops
+    env:
+      GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
+      TARGET: local
+    steps:
+      - name: Check out the automation at the called workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: Azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - name: Require a separate GitOps repository
+        run: |
+          set -euo pipefail
+          test -n "$GITOPS_REPOSITORY"
+          test "${GITOPS_REPOSITORY,,}" != "${GITHUB_REPOSITORY,,}"
+      - name: Check out the protected GitOps default branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: desired
+          persist-credentials: false
+      - id: release
+        name: Generate a chart, deployment record and Flux HelmRelease
+        env:
+          PLAN: ${{ needs.package.outputs.plan }}
+          IMAGE: ${{ needs.package.outputs.image }}
+          TOOL_SHA: ${{ job.workflow_sha }}
+        run: node platform/bin/modernize.cjs stage desired validation
+      - name: Check Helm with the effective environment overrides
+        env:
+          CHART: ${{ steps.release.outputs.chart }}
+        run: bash platform/scripts/validate-chart.sh "desired/$CHART" validation/overrides.json
+      - name: Propose the change for review
+        working-directory: desired
+        env:
+          GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+          APP_NAME: ${{ steps.release.outputs.name }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: bash ../platform/scripts/propose.sh

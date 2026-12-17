@@ -1,0 +1,9 @@
+{
+  "name": "sample-orders",
+  "type": "source",
+  "reviewed": true,
+  "port": 8080,
+  "healthPath": "/ready",
+  "command": ["node", "server.cjs"],
+  "platforms": ["linux/amd64"]
+}

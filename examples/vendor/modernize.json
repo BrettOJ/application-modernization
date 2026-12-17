@@ -1,0 +1,10 @@
+{
+  "name": "vendor-portal",
+  "type": "vendor-image",
+  "image": "registry.example.com/vendor/portal@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "vendorApproved": false,
+  "reviewed": false,
+  "port": 8080,
+  "uid": 10001,
+  "platforms": ["linux/amd64"]
+}

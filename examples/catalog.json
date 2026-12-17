@@ -1,0 +1,5 @@
+[
+  {"id":"orders-api","repository":"example-org/orders","directory":"src/api"},
+  {"id":"invoicing","repository":"example-org/invoicing"},
+  {"id":"erp-portal","repository":"example-org/vendor-descriptors","directory":"erp-portal"}
+]

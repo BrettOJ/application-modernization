@@ -1,0 +1,22 @@
+name: Application modernization
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish and propose a local deployment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  modernize:
+    uses: BrettOJ/application-modernization/.github/workflows/modernize.yml@REPLACE_WITH_PLATFORM_COMMIT_SHA
+    with:
+      directory: .
+      publish: ${{ (github.event_name == 'push' && vars.AUTO_PUBLISH == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}

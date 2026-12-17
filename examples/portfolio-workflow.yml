@@ -1,0 +1,11 @@
+name: Assess portfolio
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    uses: BrettOJ/application-modernization/.github/workflows/portfolio.yml@REPLACE_WITH_PLATFORM_COMMIT_SHA
