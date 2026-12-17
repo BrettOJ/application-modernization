@@ -1,0 +1,65 @@
+name: Promote reviewed local artifact to cloud
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: modernization-cloud
+    env:
+      GITOPS_REPOSITORY: ${{ github.repository }}
+      TARGET: cloud
+    steps:
+      - name: Check out the automation at the called workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: Azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
+        with:
+          version: v4.3.0
+          checksum-policy: required
+      - name: Check out the protected GitOps default branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: desired
+          persist-credentials: false
+      - id: release
+        name: Promote only the expected digest and local chart snapshot
+        env:
+          APP_NAME: ${{ inputs.app }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
+        run: node platform/bin/modernize.cjs promote desired validation
+      - name: Check Helm with the effective environment overrides
+        env:
+          CHART: ${{ steps.release.outputs.chart }}
+        run: bash platform/scripts/validate-chart.sh "desired/$CHART" validation/overrides.json
+      - name: Propose the change for review
+        working-directory: desired
+        env:
+          GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+          APP_NAME: ${{ steps.release.outputs.name }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: bash ../platform/scripts/propose.sh

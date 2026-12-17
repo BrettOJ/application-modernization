@@ -1,0 +1,11 @@
+{
+  "replicas": 2,
+  "pullSecret": "registry-read",
+  "envSecret": "sample-orders-runtime",
+  "cpuRequest": "250m",
+  "cpuLimit": "1000m",
+  "memoryRequest": "256Mi",
+  "memoryLimit": "512Mi",
+  "sourceName": "flux-system",
+  "sourceNamespace": "flux-system"
+}

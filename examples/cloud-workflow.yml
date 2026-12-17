@@ -1,0 +1,23 @@
+name: Promote a verified application to cloud
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Application name in artifacts/local
+        required: true
+        type: string
+      digest:
+        description: Exact verified local digest, including the sha256 prefix
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    uses: BrettOJ/application-modernization/.github/workflows/promote.yml@REPLACE_WITH_PLATFORM_COMMIT_SHA
+    with:
+      app: ${{ inputs.app }}
+      digest: ${{ inputs.digest }}
