@@ -32,6 +32,9 @@ jobs:
           checksum-policy: required
       - name: Test assessment, manifest generation and promotion
         run: node --test test/*.test.cjs
+      - name: Test environment setup with simulated GitHub CLI responses
+        shell: pwsh
+        run: ./test/configure-pilot.ps1
       - name: Check the workflow syntax and shell scripts
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

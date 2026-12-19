@@ -23,10 +23,10 @@ In [Environments](https://github.com/BrettOJ/application-modernization/settings/
 | `modernization-publish` | `DOCKERHUB_TOKEN` | [Docker Hub token](https://app.docker.com/settings/personal-access-tokens) with Read and Write for publishing. Omit Delete. |
 | `modernization-gitops` | `GITOPS_TOKEN` | [Fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for `application-gitops` only, Contents and Pull requests read/write. Omit workflow and admin access. |
 
-Set each secret in its environment or run the following from a reviewed checkout in an authenticated PowerShell terminal with GitHub CLI. The first command just inspects variables and branch restrictions. The second prompts privately for both values and sets or replaces them. Never pass tokens on the command line or in chat.
+Set each secret in its environment or run the following from a reviewed checkout in an authenticated PowerShell terminal with GitHub CLI. The first command creates missing environments with a main-only branch rule and checks both. Omit `-CreateEnvironments` to inspect existing settings without changes. Existing environments with conflicting or unverifiable restrictions stop the script before any tokens are entered. The second command prompts privately for both values and sets or replaces them. Never pass tokens on the command line or in chat.
 
 ```powershell
-./scripts/configure-pilot.ps1
+./scripts/configure-pilot.ps1 -CreateEnvironments
 ./scripts/configure-pilot.ps1 -SetSecrets
 ```
 
