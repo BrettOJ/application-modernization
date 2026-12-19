@@ -22,7 +22,13 @@ for arch in amd64 arm64; do
   container=$(docker run --platform "linux/$arch" --detach --user 10001:10001 --cap-drop ALL \
     --security-opt no-new-privileges --publish 127.0.0.1::8080 "$tag")
   addr=$(docker port "$container" 8080/tcp)
-  curl --fail --retry 15 --retry-connrefused --retry-delay 1 "http://$addr/ready" | grep -q '"ready":true'
+  # Docker can accept a connection before Node starts listening, then reset it.
+  if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-all-errors \
+      --retry-delay 1 --output "$workspace/ready.json" "http://$addr/ready" ||
+      ! grep -Fq '"ready":true' "$workspace/ready.json"; then
+    docker logs "$container" >&2
+    exit 1
+  fi
   echo "Ready on $actual"
   docker rm -f "$container" >/dev/null
   container=''
