@@ -4,6 +4,8 @@ Start with an inventory. Pick one stateless service, review its generated Docker
 
 This repository holds reusable GitHub.com workflows and templates. Keep application code, the portfolio catalog and actual deployment state in their own repositories. All example data is synthetic. No cluster credentials belong in GitHub Actions.
 
+Use the [Jetson pilot guide](docs/jetson-pilot.md) to test the [sample service](examples/service) on AMD64 and ARM64, check credentials and request a reviewed local release.
+
 ## What runs where
 
 | Repository | Trigger | Result |
@@ -27,7 +29,7 @@ Get-Content out/Dockerfile
 Get-Content out/preview/clusters/local/apps/sample-orders.yaml
 ```
 
-The sample is a tiny HTTP server listening on port 8080. The preview uses a placeholder digest for source builds. Never sync the preview directory. On Linux with Bash, Helm and Docker installed, run `bash scripts/smoke.sh` to build, render and check `/ready` without a registry push. The test workflow runs that check and calls the reusable preview workflow.
+The sample is a tiny HTTP server listening on port 8080. The preview uses a placeholder digest for source builds. Never sync the preview directory. On Linux with Bash, Helm, Docker Buildx and ARM64 emulation installed, run `bash scripts/smoke.sh` to build, render and check `/ready` without a registry push. The test workflow runs that check and calls the reusable preview workflow.
 
 ### Pick a workload path
 
