@@ -4,7 +4,7 @@ The public [sample-orders service](../examples/service) serves `/ready` on port 
 
 ## 1. Review the build and the GitOps settings
 
-Merge the reviewed toolkit and [application-gitops](https://github.com/BrettOJ/application-gitops) preparation changes. Check the toolkit test log for both `Ready on linux/amd64` and `Ready on linux/arm64`. The second run uses QEMU. The sample uses CPU only. Test GPU workloads separately on the device. Select **Actions → Sample orders pilot → Run workflow → main → preview**. Inspect the generated Dockerfile, ignore file, Helm chart and HelmRelease in `sample-orders-preview`. The placeholder image must never be deployed.
+Merge the reviewed toolkit and [application-gitops](https://github.com/BrettOJ/application-gitops) preparation changes. Check the toolkit test log for both `Ready on linux/amd64` and `Ready on linux/arm64`. The ARM64 test uses QEMU. Check **Scan both local sample images before publication** for passing Trivy results on both platforms. These tests never push images. The sample uses CPU only. Test GPU workloads separately on the device. Select **Actions → Sample orders pilot → Run workflow → main → preview**. Inspect the generated Dockerfile, ignore file, Helm chart and HelmRelease in `sample-orders-preview`. The placeholder image must never be deployed.
 
 ## 2. Configure access in application-modernization
 
@@ -42,6 +42,6 @@ If a previous run failed with `Password required` after a successful access chec
 
 ## 4. Publish only when ready
 
-Select **Sample orders pilot → main → publish** once. This pushes a single multi-platform image tagged `sha-<commit>`, verifies both platforms, scans each and then proposes a local GitOps PR using the image index digest. The image may already exist if a scan or PR fails. Check the run before retrying. No workflow merges the PR, resumes Flux or promotes to cloud.
+Select **Sample orders pilot → main → publish** once. This pushes a single multi-platform image tagged `sha-<commit>`, verifies both platforms, scans each and then proposes a local GitOps PR using the image index digest. A failed scan leaves the rejected candidate in Docker Hub and blocks GitOps. After a fix merges, start a fresh `publish` run on the updated `main`. Verify the new tag and index digest in the proposed PR and leave the rejected digest out of GitOps. No workflow merges the PR, resumes Flux or promotes to cloud.
 
 Inspect the digest, both architectures, chart, `registry-read` pull secret reference and local HelmRelease in the proposed PR. Follow the Jetson guide to roll out and test only after review. Keep `AUTO_PUBLISH` unset. Other callers can use the optional `image_repository` input or keep `DOCKERHUB_NAMESPACE/<app-name>`.
