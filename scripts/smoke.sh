@@ -45,6 +45,16 @@ for arch in amd64 arm64; do
   [[ "$actual" == "linux/$arch" ]]
   container=$(docker run --platform "linux/$arch" --detach --user 10001:10001 --cap-drop ALL \
     --security-opt no-new-privileges --publish 127.0.0.1::8080 "$tag")
+  # Ensure the actual final filesystem excludes even an unlinked global npm installation.
+  docker exec "$container" sh -ec '
+    test "$(id -u)" = 10001
+    test ! -e /usr/local/lib/node_modules/npm
+    for tool in npm npx yarn; do
+      if command -v "$tool" >/dev/null; then echo "Unexpected $tool in runtime" >&2; exit 1; fi
+    done
+    node --version
+  '
+  echo "Verified non-root Node runtime without npm, npx or yarn on $actual"
   addr=$(docker port "$container" 8080/tcp)
   # Docker can accept a connection before Node starts listening, then reset it.
   if ! curl --silent --show-error --fail --max-time 4 --retry 20 --retry-all-errors \

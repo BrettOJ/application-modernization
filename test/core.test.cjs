@@ -27,6 +27,29 @@ test('reviewed npm application builds as non-root and gets an exec command', () 
   assert.match(result.recipe.dockerfile,/CMD \["node","dist\/index.js"\]/);
 });
 
+test('direct Node commands copy only the clean Node binary and the pruned app into Debian', () => {
+  for (const [version, executable] of [['22','/usr/local/bin/node'], ['24','node']]) {
+    const command = [executable, '--enable-source-maps', 'server.cjs'];
+    const files = {...npm, 'package.json': JSON.stringify({engines: {node: version}})};
+    const {recipe} = assess(descriptor({command}, files));
+    const [build, runtime] = recipe.dockerfile.split('FROM debian:bookworm-slim AS runtime\n');
+    assert.ok(build.startsWith('FROM node:' + version + '-bookworm-slim AS node-base\nFROM node-base AS build\n'));
+    assert.match(build, /RUN npm ci[\s\S]+npm prune --omit=dev/);
+    assert.match(runtime, /COPY --from=node-base \/usr\/local\/bin\/node \/usr\/local\/bin\/node/);
+    assert.match(runtime, /COPY --from=build --chown=10001:10001 \/app\/ \.\//);
+    assert.doesNotMatch(runtime, /\bnpm\b|\bnpx\b|\byarn\b|\/usr\/local\/lib\/node_modules/);
+    assert.ok(runtime.endsWith('CMD ' + JSON.stringify(command) + '\n'));
+  }
+});
+
+test('default npm start and explicit package manager commands keep npm in the runtime', () => {
+  for (const command of [undefined, ['npm','run','serve'], ['npx','serve'], ['sh','-c','npm start']]) {
+    const {recipe} = assess(descriptor({command}));
+    assert.match(recipe.dockerfile, /^FROM node-base AS runtime$/m);
+    assert.ok(recipe.dockerfile.endsWith('CMD ' + JSON.stringify(command || ['npm','start']) + '\n'));
+  }
+});
+
 test('unsupported and ambiguous inputs stop before generating recipes', () => {
   for (const files of [{},{'package.json':'{}'},{...npm,'requirements.txt':''},
     {'pyproject.toml':''},{'modernize.json':'{'},{'web.msi':''},{'pom.xml':'<project/>'}]) {

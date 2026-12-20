@@ -32,6 +32,8 @@ jobs:
           checksum-policy: required
       - name: Test assessment, manifest generation and promotion
         run: node --test test/*.test.cjs
+      - name: Check that both platforms are scanned and failures block release
+        run: bash test/verify-image.sh
       - name: Test environment setup with simulated GitHub CLI responses
         shell: pwsh
         run: ./test/configure-pilot.ps1
@@ -49,3 +51,13 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Render the chart and smoke test linux/amd64 and linux/arm64 without pushing
         run: bash scripts/smoke.sh
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.73.0
+      - name: Scan both local sample images before publication
+        run: |
+          failed=0
+          for arch in amd64 arm64; do
+            bash scripts/scan-image.sh docker "linux/$arch" "modernize-sample:$arch" || failed=1
+          done
+          exit "$failed"
