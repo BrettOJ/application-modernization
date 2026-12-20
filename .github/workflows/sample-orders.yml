@@ -19,49 +19,21 @@ concurrency:
 
 jobs:
   preview:
+    if: inputs.mode == 'preview'
     uses: ./.github/workflows/modernize.yml
     with:
       directory: examples/service
       artifact: sample-orders-preview
 
-  access:
-    needs: preview
-    if: inputs.mode == 'check-access' || inputs.mode == 'publish'
-    strategy:
-      fail-fast: false
-      matrix:
-        environment: [modernization-publish, modernization-gitops]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: ${{ matrix.environment }}
-    steps:
-      - name: Require the default branch
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Verify Docker Hub access and the existing image repository
-        if: matrix.environment == 'modernization-publish'
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          IMAGE_REPOSITORY: ${{ vars.SAMPLE_ORDERS_IMAGE }}
-        run: node scripts/check-pilot.cjs docker
-      - name: Verify GitOps access and the local sample settings
-        if: matrix.environment == 'modernization-gitops'
-        env:
-          GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
-          GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
-        run: node scripts/check-pilot.cjs gitops
-
   release:
-    needs: access
-    if: inputs.mode == 'publish' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: inputs.mode == 'check-access' || inputs.mode == 'publish'
     uses: ./.github/workflows/modernize.yml
     with:
       directory: examples/service
       artifact: sample-orders-release
       image_repository: ${{ vars.SAMPLE_ORDERS_IMAGE }}
-      publish: true
+      check_pilot_access: true
+      publish: ${{ inputs.mode == 'publish' }}
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}

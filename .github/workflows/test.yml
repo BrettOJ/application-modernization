@@ -35,6 +35,8 @@ jobs:
       - name: Test environment setup with simulated GitHub CLI responses
         shell: pwsh
         run: ./test/configure-pilot.ps1
+      - name: Check reusable workflow secret mappings without live credentials
+        run: node test/workflow-credentials.cjs
       - name: Check the workflow syntax and shell scripts
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

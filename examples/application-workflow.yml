@@ -15,8 +15,23 @@ permissions:
   contents: read
 
 jobs:
+  preview:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && vars.AUTO_PUBLISH != 'true') ||
+      (github.event_name == 'workflow_dispatch' && !inputs.publish) ||
+      github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+    uses: BrettOJ/application-modernization/.github/workflows/modernize.yml@REPLACE_WITH_PLATFORM_COMMIT_SHA
+
   modernize:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      ((github.event_name == 'push' && vars.AUTO_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
     uses: BrettOJ/application-modernization/.github/workflows/modernize.yml@REPLACE_WITH_PLATFORM_COMMIT_SHA
     with:
       directory: .
-      publish: ${{ (github.event_name == 'push' && vars.AUTO_PUBLISH == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+      publish: true
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
