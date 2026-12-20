@@ -8,6 +8,19 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {servicePath,inspect} = require('../lib/inspect.cjs');
 
+const {dockerHubRepository} = require('../bin/modernize.cjs');
+
+test('explicit Hub mapping is independent of release name and limited to one repository', () => {
+  const hub = value => dockerHubRepository('sample-orders','acme',value);
+  assert.equal(hub(''), 'docker.io/acme/sample-orders');
+  assert.equal(hub('demo/sample'), 'docker.io/demo/sample');
+  assert.throws(() => dockerHubRepository('sample-orders','',''));
+  for (const bad of ['other.io/acme', 'acme/r/x', 'Acme/r', '../root', 'acme/r:tag',
+    'acme/r@sha256:123', 'acme/r\nother=value', ' acme/r', 'acme/r ', 'acme/', 'acme/..']) {
+    assert.throws(() => hub(bad), /namespace\/repository/);
+  }
+});
+
 const cli = path.resolve(__dirname,'../bin/modernize.cjs');
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'modernization-'));
@@ -38,9 +51,9 @@ test('assess, prepare, stage and promote use isolated directories and preserve c
   const {root,app,gitops} = fixture(t);
   const data = file => fs.readFileSync(path.join(root,file),'utf8');
   const digest = 'sha256:'+'1'.repeat(64);
-  const env = {DOCKERHUB_NAMESPACE:'acme', GITHUB_OUTPUT:path.join(root,'outputs'),
+  const env = {DOCKERHUB_NAMESPACE:'', IMAGE_REPOSITORY:'acme/sample', GITHUB_OUTPUT:path.join(root,'outputs'),
     GITHUB_REPOSITORY:'acme/orders',GITHUB_SHA:'2'.repeat(40),TOOL_SHA:'3'.repeat(40),
-    APP_NAME:'sample-orders',EXPECTED_DIGEST:digest,IMAGE:'docker.io/acme/sample-orders@'+digest};
+    APP_NAME:'sample-orders',EXPECTED_DIGEST:digest,IMAGE:'docker.io/acme/sample@'+digest};
   const run = (...args) => execFileSync(process.execPath,[cli,...args],{cwd:root,
     env:{...process.env,GITHUB_STEP_SUMMARY:'',...env},stdio:'pipe'});
   run('assess',app);
@@ -49,9 +62,12 @@ test('assess, prepare, stage and promote use isolated directories and preserve c
   run('prepare',app);
   assert.match(data('application/Dockerfile'),/node:24/);
   assert.match(data('application/Dockerfile.dockerignore'),/\.git/);
+  assert.match(data('outputs'),/^repository=docker\.io\/acme\/sample$/m);
+  assert.match(data('outputs'),/^platforms=linux\/amd64,linux\/arm64$/m);
   env.PLAN = data('outputs').split('\n').find(line => line.startsWith('plan=')).slice(5);
   run('stage',gitops,'validation');
   run('promote',gitops,'validation');
+  assert.match(data('desired/artifacts/local/sample-orders/chart/values.yaml'),/architectures: \["amd64","arm64"\]/);
   const rel = data('desired/clusters/cloud/apps/sample-orders.yaml');
   assert.match(rel,/replicas: 2/);
   assert.match(rel,/sample-orders-runtime/);

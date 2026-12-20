@@ -7,6 +7,10 @@ on:
         type: string
         default: '.'
         description: Relative build context within the calling repository
+      image_repository:
+        type: string
+        default: ''
+        description: Optional Docker Hub namespace/repository override for builds
       publish:
         type: boolean
         default: false
@@ -104,6 +108,7 @@ jobs:
       - id: prepare
         name: Prepare a new build context or select the vendor digest
         env:
+          IMAGE_REPOSITORY: ${{ inputs.image_repository }}
           DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
           SERVICE_DIR: ${{ inputs.directory }}
         run: node platform/bin/modernize.cjs prepare application "$SERVICE_DIR" out

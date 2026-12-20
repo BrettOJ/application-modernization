@@ -46,6 +46,16 @@ function render(root,record,target,chartFiles,validation) {
   out('image',record.image);
 }
 
+function dockerHubRepository(name, namespace, override) {
+  if (override) {
+    check(override.length <= 255 && /^[a-z0-9][a-z0-9_-]{1,63}\/[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(override),
+      'Set image_repository to a Docker Hub namespace/repository without a registry, tag or digest');
+    return 'docker.io/' + override;
+  }
+  check(/^[a-z0-9][a-z0-9_-]{1,63}$/.test(namespace || ''),'Set DOCKERHUB_NAMESPACE');
+  return 'docker.io/' + namespace + '/' + appName(name);
+}
+
 function evaluate(base,dir,output,forBuild) {
   const root = servicePath(base,dir);
   const {report,plan,recipe} = inspect(root);
@@ -80,8 +90,7 @@ function evaluate(base,dir,output,forBuild) {
   out('platforms',plan.platforms.join(','));
   out('context',root);
   if (forBuild && plan.type !== 'vendor-image') {
-    check(/^[a-z0-9][a-z0-9_-]{1,63}$/.test(env.DOCKERHUB_NAMESPACE || ''),'Set DOCKERHUB_NAMESPACE');
-    out('repository','docker.io/' + env.DOCKERHUB_NAMESPACE + '/' + plan.name);
+    out('repository',dockerHubRepository(plan.name,env.DOCKERHUB_NAMESPACE,env.IMAGE_REPOSITORY));
   }
 }
 
@@ -123,4 +132,4 @@ function main([action,base,dir = '.',output = 'out']) {
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = {main};
+module.exports = {main, dockerHubRepository};
