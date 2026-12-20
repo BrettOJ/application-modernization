@@ -2,7 +2,19 @@ name: Assess, package and propose a local release
 
 on:
   workflow_call:
+    # Preview calls need no secrets. Each protected job uses its own environment.
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: false
+        description: Docker Hub credential for registry authentication
+      GITOPS_TOKEN:
+        required: false
+        description: Token for the local release pull request
     inputs:
+      check_pilot_access:
+        type: boolean
+        default: false
+        description: Validate the sample-orders registry and GitOps settings before a manual release
       directory:
         type: string
         default: '.'
@@ -67,6 +79,13 @@ jobs:
         env:
           CHART: ${{ steps.inspect.outputs.chart }}
         run: bash platform/scripts/validate-chart.sh "out/preview/$CHART" out/overrides.json
+      - name: Reject a credential check outside a manual default branch run
+        if: >-
+          inputs.check_pilot_access && (github.event_name != 'workflow_dispatch' ||
+          github.ref != format('refs/heads/{0}', github.event.repository.default_branch))
+        run: |
+          echo "::error::Run pilot access checks manually on the default branch."
+          exit 1
       - name: Reject a release request outside policy
         if: >-
           inputs.publish && (steps.inspect.outputs.status != 'ready' ||
@@ -76,10 +95,55 @@ jobs:
           echo "Only a reviewed service on the default branch can publish." >&2
           exit 1
 
-  package:
+  access:
     needs: assess
+    if: inputs.check_pilot_access
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [modernization-publish, modernization-gitops]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ matrix.environment }}
+    steps:
+      - name: Check out the automation at the called workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify Docker Hub access and the existing image repository
+        if: matrix.environment == 'modernization-publish'
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          IMAGE_REPOSITORY: ${{ inputs.image_repository }}
+        run: node platform/scripts/check-pilot.cjs docker
+      - name: Test Docker login without pushing an image
+        if: matrix.environment == 'modernization-publish' && !inputs.publish
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Verify GitOps access and the local sample settings
+        if: matrix.environment == 'modernization-gitops'
+        env:
+          GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
+          GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+        run: node platform/scripts/check-pilot.cjs gitops
+
+  package:
+    needs: [assess, access]
+    # Non-pilot callers skip the matrix. A failed or skipped pilot check must block the push.
     if: >-
-      inputs.publish && needs.assess.outputs.status == 'ready' &&
+      inputs.publish && !cancelled() && needs.assess.result == 'success' &&
+      (needs.access.result == 'success' || (!inputs.check_pilot_access && needs.access.result == 'skipped')) &&
+      needs.assess.outputs.status == 'ready' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -148,6 +212,7 @@ jobs:
 
   gitops:
     needs: package
+    if: ${{ inputs.publish && !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: modernization-gitops

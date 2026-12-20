@@ -16,7 +16,7 @@ Check [Actions variables](https://github.com/BrettOJ/application-modernization/s
 | `DOCKERHUB_USERNAME` | Docker Hub login with write access, which can differ from the namespace |
 | `GITOPS_REPOSITORY` | `BrettOJ/application-gitops` |
 
-In [Environments](https://github.com/BrettOJ/application-modernization/settings/environments), check or create the following environments. For each choose **Selected branches and tags**, add just one **Branch** rule for `main` and remove no existing protections. Resolve conflicting rules with the repository owner. Protect main and require a reviewer for publishing where appropriate. The preflight and release jobs may each require approval. Store secrets in these environments so that the named jobs can read them directly. No secrets are passed to the preview or inherited by other jobs.
+In [Environments](https://github.com/BrettOJ/application-modernization/settings/environments), check or create the following environments. For each choose **Selected branches and tags**, add just one **Branch** rule for `main` and remove no existing protections. Resolve conflicting rules with the repository owner. Protect main and require a reviewer for publishing where appropriate. The preflight and release jobs may each require approval. Store each secret only in its named environment. Both `check-access` and `publish` use the same reusable workflow call, which passes the two secret names explicitly. The preview call passes none.
 
 | Environment | Secret | Minimum access |
 | --- | --- | --- |
@@ -34,9 +34,11 @@ The public pilot uses read-only `contents: read` for its own checkout. For a rea
 
 ## 3. Verify access and connect Flux
 
-Run **Sample orders pilot → main → check-access**. Both jobs must pass. One queries Docker Hub for the existing repository, its visibility and reported write permission. The other verifies GitHub account access, the main branch settings and pull request reads. Neither writes to the target repositories. Actual token write scopes and branch rules are exercised on the first publish.
+Run **Sample orders pilot → main → check-access**. Both jobs must pass. The publishing job checks repository visibility and reported write permission, then signs in with the same Docker login action used to publish. The other verifies GitHub account access, the main branch settings and pull request reads. Neither writes to the target repositories. Actual token write scopes and branch rules are exercised on the first publish.
 
 Follow the [Jetson connection guide](https://github.com/BrettOJ/application-gitops/blob/main/docs/jetson.md) from the machine with the Jetson context. Leave the local application Kustomization suspended. Never upload a kubeconfig to GitHub Actions.
+
+If a previous run failed with `Password required` after a successful access check, start a **new** `check-access` run on the updated `main`. Re-running a failed job uses the original workflow revision. Confirm **Test Docker login without pushing an image** and the GitOps check both pass, then start a new `publish` run. Keep any internal source and images out of public repositories.
 
 ## 4. Publish only when ready
 
